@@ -1,0 +1,35 @@
+# Временные файлы LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.synctex(busy)
+*.xdv
+*.dvi
+
+# Библиография
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+
+# Презентации Beamer
+*.nav
+*.snm
+*.vrb
+
+# Временные файлы шрифтов
+missfont.log
+mfput.log
+
+# Резервные файлы редакторов
+*.bak
+*.swp
+*~
+
+__pycache__/
