@@ -33,3 +33,14 @@ mfput.log
 *~
 
 __pycache__/
+
+# Python, данные и результаты экспериментов
+*.py[cod]
+.venv*/
+.pytest_cache/
+.cache/
+data/
+results/
+*.egg-info/
+configs/generated/
+.ipynb_checkpoints/
