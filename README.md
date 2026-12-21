@@ -4,7 +4,7 @@
 
 На тесте после дообучения **GraphLayer (один говорящий)** получил 45,01% macro-F1, **Transformer Encoder** — 44,95%. Дообучение помогло во всех 20 парах запусков.
 
-[Блокнот с результатами](main.ipynb) · [Отчёт](report/main.pdf) · [Исходник LaTeX](report/main.tex) · [Слайды PDF](pres/pres.pdf) · [PowerPoint](pres/pres.pptx) · [Текст защиты](pres/text.md)
+[Блокнот с результатами](main.ipynb) · [Отчёт](report/main.pdf) · [Слайды PDF](pres/pres.pdf)
 
 ## Какие модели мы сравниваем
 

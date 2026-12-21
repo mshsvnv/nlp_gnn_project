@@ -73,7 +73,7 @@
 \subsection{Как модели учитывают контекст диалога}
 \textbf{Внимание без графа.} В DialogXL~\cite[табл.~3]{dialogxl} одни головы внимания работают с репликами текущего говорящего, другие --- с ответами собеседников. Ещё две группы охватывают локальный и глобальный контекст. После отключения обеих групп, различающих участников, \wf{} на MELD снизилась с 62,41\% до 61,70\%. Значит, учитывать автора реплики можно уже в неграфовой модели. В нашей модели с Transformer Encoder номер участника входит в представление каждой реплики наравне с позицией.
 
-\textbf{Граф диалога.} В DialogueGCN~\cite[табл.~4]{gcn} вершины соответствуют репликам. Тип связи зависит от пары говорящих и порядка их высказываний. Авторы использовали до десяти предыдущих и десяти следующих реплик. В DAG-ERC~\cite{dag} информация идёт только из прошлого. Предыдущие высказывания того же говорящего задают границу истории, а промежуточные реплики собеседников тоже передают контекст.
+\textbf{Граф диалога.} В DialogueGCN~\cite[табл.~4]{gcn} вершины соответствуют репликам. Тип связи зависит от пары говорящих и порядка их высказываний. Авторы использовали до десяти предыдущих и десяти следующих реплик. В работе Zhang и соавторов~\cite{zhang} вершинами являются и сами участники, а рёбра соединяют реплики и говорящих ($\wf{}=57{,}40$\%). Ishiwatari и соавторы~\cite{ishi} выделили четыре типа рёбер --- перебором двух признаков: направление связи и совпадение говорящего ($\wf{}=60{,}91$\%); мы используем тот же приём. В DAG-ERC~\cite{dag} информация идёт только из прошлого. Предыдущие высказывания того же говорящего задают границу истории, а промежуточные реплики собеседников тоже передают контекст.
 
 В эксперименте Shen и соавторов~\cite[табл.~2]{dag} с признаками RoBERTa взвешенная F1 составила 63,61\% у DialogueRNN и 63,65\% у DAG-ERC. Разрыв составил 0,04~\pp{} Для DialogueGCN авторы приводят 58,10\% с исходными признаками и 63,02\% с RoBERTa. Чтобы отделить выбор энкодера от способа передачи контекста, внутри каждой серии мы даём всем моделям одни и те же векторы.
 
@@ -86,6 +86,8 @@
 
 \subsection{Обучение текстового энкодера}
 ModernBERT~\cite{modern} сочетает локальное и глобальное двунаправленное внимание. В задаче распознавания эмоций важно, какую часть диалога энкодер видит при обучении. Mackey и соавторы~\cite[табл.~2]{ecl} подают в него несколько последних реплик вместе с именами говорящих и определяют эмоцию текущей реплики по вектору токена \texttt{[MASK]}. В варианте ECL контрастивное обучение сближает представления реплик и описаний соответствующих эмоций, подготовленных с помощью GPT-4o. Средняя \wf{} за пять запусков выросла с 61,80\% до 65,67\%.
+
+Неграфовые модели при этом не уступают графовым подходам. В EmoBERTa~\cite{emoberta} перед каждой репликой добавляют имя говорящего, а контекст делят на прошлые, текущую и будущие реплики специальными токенами, получая $\wf{}=65{,}61$\%. В LineConGraphs~\cite{linecon} рёбра соединяют только соседние по очереди реплики одного участника без информации о личности говорящего, и эта простая конструкция входит в число лучших графовых подходов. В нашей работе вместо имён говорящих используется обучаемый вектор участника, а идентичность доступна только внутри фрагмента.
 
 В DAG-ERC~\cite[разд.~3.3.1]{dag} авторы сначала дообучают RoBERTa на целевом корпусе и затем замораживают её веса. Мы проверяем этот приём с ModernBERT-base. Энкодер видит одну реплику, а контекст обрабатывает отдельный слой. Это позволяет заменить способ учёта контекста, сохранив представления реплик.
 
@@ -107,6 +109,7 @@ CoE~\cite{coe} & Персонажи и сцена & --- & 70,11\\
 GATOC-ERC~\cite{gatoc} & GraphSAGE и GPT-4o & 48,40 & 67,10$^{\dagger}$\\
 SPCL + SCoPE~\cite{scope} & История состояний говорящего & --- & 65,90\\
 ModernBERT + ECL~\cite{ecl} & Описания эмоций от GPT-4o & --- & 65,67\\
+EmoBERTa~\cite{emoberta} & RoBERTa, имя говорящего & --- & 65,61\\
 GAT-CRESA~\cite{cresa} & Текст и аудио & --- & 65,04\\
 GAT-CRESA~\cite{cresa} & Только текст & --- & 64,21\\
 DAG-ERC~\cite{dag} & RoBERTa, граф прошлых реплик & --- & 63,65\\
@@ -127,7 +130,7 @@ text-CNN~\cite{meld} & Текст одной реплики & 33,89$^{*}$ & 55,0
 \noindent $^{\dagger}$ В табл.~3 работы~\cite{gatoc} указано 67,1\%. По F1 отдельных классов из табл.~2 и частотам нашего теста получается 67,57\%. В таблице оставили авторское значение.\par}
 
 \paragraph{Место нашего подхода.}
-По \wf{} наша модель \gss{} уступает текстовой GAT-CRESA на 2,70~\pp{}, а по \mf{} отстаёт от основной версии GATOC-ERC на 3,39~\pp{} В GATOC-ERC на каждую реплику приходится три обращения к GPT-4o~\cite[разд.~4.4]{gatoc}. Нашим моделям достаточно текста, порядка реплик и локальных номеров говорящих. Разница между работами зависит и от данных, и от обучения.
+По \wf{} наша модель \gss{} уступает текстовой GAT-CRESA на 2,70~\pp{}, а по \mf{} отстаёт от основной версии GATOC-ERC на 3,39~\pp{} Небольшие модели контекста (EmoBERTa, наши варианты) отстают от лидеров с внешними знаниями примерно на 4~\pp{} по \wf{}: например, \gss{} уступает EmoBERTa на 4,10~\pp{} В GATOC-ERC на каждую реплику приходится три обращения к GPT-4o~\cite[разд.~4.4]{gatoc}. Нашим моделям достаточно текста, порядка реплик и локальных номеров говорящих. Разница между работами зависит и от данных, и от обучения.
 
 Сначала заменяем Transformer Encoder слоем GraphLayer без предиктора. Затем добавляем в GraphLayer предиктор смены эмоций на всех рёбрах. Наконец, оставляем предиктор только для последовательных реплик одного говорящего, сохраняя рёбра и число параметров. Парные разности приведены в табл.~\ref{tab:paired}.
 
@@ -198,6 +201,8 @@ MELD~\cite{meld} содержит англоязычные диалоги из �
 \midrule
 Диалоги & 1\,038 & 114 & 280\\
 Реплики & 9\,989 & 1\,109 & 2\,610\\
+Говорящие & 260 & 47 & 100\\
+Смены эмоций в диалогах & 4\,003 & 427 & 1\,003\\
 \midrule
 Нейтральное состояние & 4\,710 & 470 & 1\,256\\
 Радость & 1\,743 & 163 & 402\\
@@ -453,6 +458,10 @@ GraphLayer без предиктора в среднем уступал Transfor
 \bibitem{rnn} Majumder N. et al. \href{https://arxiv.org/abs/1811.00405}{DialogueRNN: An Attentive RNN for Emotion Detection in Conversations}. AAAI, 2019.
 \bibitem{dialogxl} Shen W., Chen J., Quan X., Xie Z. \href{https://arxiv.org/abs/2012.08695}{DialogXL: All-in-One XLNet for Multi-Party Conversation Emotion Recognition}. AAAI, 2021.
 \bibitem{gcn} Ghosal D. et al. \href{https://aclanthology.org/D19-1015/}{DialogueGCN: A Graph Convolutional Neural Network for Emotion Recognition in Conversation}. EMNLP-IJCNLP, 2019.
+\bibitem{zhang} Zhang D., Wu L., Sun C., Li S., Zhu Q., Zhou G. \href{https://www.ijcai.org/proceedings/2019/751}{Modeling both Context- and Speaker-Sensitive Dependence for Emotion Detection in Multi-Speaker Conversations}. IJCAI, 2019.
+\bibitem{ishi} Ishiwatari T., Yasuda Y., Miyazaki T., Goto J. \href{https://aclanthology.org/2020.emnlp-main.597/}{Relation-Aware Graph Attention Networks with Relational Position Encodings for Emotion Recognition in Conversations}. EMNLP, 2020.
+\bibitem{linecon} Krishnan G. S., Padi S., Greenberg C. S. \href{https://doi.org/10.1109/TAFFC.2025.3537538}{LineConGraphs: Line Conversation Graphs for Effective Emotion Recognition Using Graph Neural Networks}. IEEE Transactions on Affective Computing, 16(3), 2025.
+\bibitem{emoberta} Kim T., Vossen P. \href{https://arxiv.org/abs/2108.12009}{EmoBERTa: Speaker-Aware Emotion Recognition in Conversation with RoBERTa}. arXiv:2108.12009, 2021.
 \bibitem{dag} Shen W., Wu S., Yang Y., Quan X. \href{https://aclanthology.org/2021.acl-long.123/}{Directed Acyclic Graph Network for Conversational Emotion Recognition}. ACL-IJCNLP, 2021.
 \bibitem{cresa} Yang J., Wei P., Du X., Shen J. \href{https://doi.org/10.1007/s40747-025-01903-y}{Graph attention based on contextual reasoning and emotion-shift awareness for emotion recognition in conversations}. Complex \& Intelligent Systems, 11, 287, 2025.
 \bibitem{scope} Kaplan B. C., Wermter S. \href{https://doi.org/10.1007/s12559-026-10685-5}{SCoPE: Shift-Aware Speaker-Conditioned Priors for Emotion Recognition in Conversations}. Cognitive Computation, 19, 3. Опубликовано онлайн 16.12.2026.
