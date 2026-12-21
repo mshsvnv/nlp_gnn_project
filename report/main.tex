@@ -1,121 +1,464 @@
-\documentclass{article}
-\usepackage{amsmath,amsthm,amssymb}
-\usepackage{mathtext}
-\usepackage[T2A]{fontenc}
-\usepackage[utf8]{inputenc}
-\usepackage[english]{babel}
+\documentclass[11pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+  \setmainfont{LibertinusSerif-Regular.otf}[BoldFont=LibertinusSerif-Bold.otf,ItalicFont=LibertinusSerif-Italic.otf]
+\fi
+\usepackage[english,russian]{babel}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs}
 \usepackage{graphicx}
-\usepackage{hyperref}
-
-
-\title{NLP Course Template}
-\author{Valentin Malykh}
-\date{May 2020}
-
-
-
+\usepackage[font=small,labelfont=bf,labelsep=period,hypcap=false]{caption}
+\graphicspath{{figures/}{report/figures/}}
+\usepackage[unicode,hidelinks]{hyperref}
+\hypersetup{pdftitle={Распознавание эмоций в диалогах},pdfauthor={Савинова Мария, Лудкова Александра, Морозова Ольга}}
+\setlength{\emergencystretch}{2em}
+\setlength{\parindent}{1.3em}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.16}
+\raggedbottom
+\newcommand{\pmval}[2]{\ensuremath{#1\,{\pm}\,#2}}
+\newcommand{\gss}{GraphLayer (один говорящий)}
+\newcommand{\gall}{GraphLayer (все рёбра)}
+\newcommand{\gplain}{GraphLayer (без предиктора)}
+\newcommand{\trenc}{Transformer Encoder}
+\newcommand{\mf}{\mbox{macro-F1}}
+\newcommand{\wf}{\mbox{weighted-F1}}
+\newcommand{\pp}{п.\,п.}
+\newcommand{\variant}[1]{{\ifPDFTeX\fontencoding{OT1}\fi\ttfamily #1}}
+% PNG из сохранённых выводов main.ipynb. Подпись остаётся на странице рисунка.
+\newcommand{\meldfigure}[3][1]{%
+  \par\medskip\noindent
+  \begin{minipage}{\linewidth}
+    \centering
+    \includegraphics[width=#1\linewidth]{#2.png}
+    \captionof{figure}{#3}\label{fig:#2}
+  \end{minipage}\par\medskip
+}
 \begin{document}
-\maketitle
+\begin{center}
+{\LARGE\bfseries Распознавание эмоций в диалогах\\[4pt]
+\large ModernBERT-base с Transformer Encoder и GraphLayer на MELD\par}
+\medskip
+Савинова Мария (s4201) \quad Лудкова Александра (s4202)\\
+Морозова Ольга (s4201)
+\end{center}
+
 \begin{abstract}
-    This document will provide you with guidelines for your project final report. You will learn how to structure the report and present your results. Use this field for the short description of your work. Please provide a link to your project code right here: \url{https://github.com/yournickname/your-project-name}.
+На диалогах MELD сравнили два способа учёта контекста для векторов ModernBERT-base. Для базовой модели взяли Transformer Encoder, для трёх графовых вариантов создали слой внимания GraphLayer. Дообучение ModernBERT-base повысило тестовый \mf{} во всех 20 парах запусков. Лучший средний результат у GraphLayer с предиктором смены эмоций одного говорящего (45,01\%). У Transformer Encoder он составил 44,95\%. Разность по пяти сидам равна $+0{,}06 \pm 1{,}09$ процентного пункта. На коротких репликах она составила $+0{,}79$, на длинных $-0{,}45$ процентного пункта. Устойчивого преимущества графа в целом мы не обнаружили.
+
+\noindent\href{https://github.com/mshsvnv/nlp_gnn_project}{Репозиторий проекта} \quad
+\href{https://github.com/mshsvnv/nlp_gnn_project/blob/main/main.ipynb}{Код и результаты экспериментов}
 \end{abstract}
 
+\section{Введение}
+\subsection{Постановка задачи и гипотезы}
+Зачем на дне каждой кружки стоит номер? Вопрос Марка из сериала «Друзья» можно прочитать как спокойную просьбу объяснить правило или как выражение удивления. Иногда различить эти варианты помогает предыдущая реакция самого говорящего. В разговоре нескольких участников между его репликами могут пройти несколько ходов.
 
+Для каждой реплики завершённого диалога требуется выбрать одну из семи эмоций. Мы проверяем две гипотезы. Во-первых, явные связи между репликами и предсказание смены эмоции у одного человека могут повысить \mf{} по сравнению с полным вниманием Transformer Encoder. Во-вторых, дообучение текстового энкодера на разметке MELD может помочь всем четырём моделям контекста. Отдельно изучаем, зависит ли разница между моделями от длины реплики.
 
-\section{Introduction}
-First of all, you encouraged to write the whole report in English, with a few exceptions mentioned below. But it is allowed to write it in Russian.
-This section is devoted to a problem motivation. You should answer the question of why the problem you were working on is important. Also, you should describe what is unique in your approach to this problem, what are the differences to other approaches.
-\subsection{Team}
-Please list your team members and describe their responsibilities. Example:
+\subsection{Команда и вклад участниц}
+Мария Савинова, Александра Лудкова и Ольга Морозова совместно подготовили данные, реализовали модели, провели эксперименты и разобрали ошибки. Вклад каждой участницы составил одну треть.
 
-\textbf{Valentin Malykh} prepared this document.
+\section{Обзор предшествующих работ}
+\subsection{Как выбор метрики меняет сравнение моделей}
+В статье о создании MELD~\cite[табл.~11]{meld} свёрточная сеть text-CNN классифицировала реплики по отдельности. Модель bcLSTM учитывала разговор в обоих направлениях, а DialogueRNN~\cite{rnn} обновляла отдельное состояние для каждого участника. На текстовых данных их \wf{} составила 55,02\%, 56,44\% и 57,03\% соответственно.
 
+При равном весе эмоций порядок двух последних моделей меняется. Если усреднить семь опубликованных F1, получим 38,93\% у bcLSTM и 35,88\% у DialogueRNN. У bcLSTM F1 для отвращения составила 21,69\%, у DialogueRNN всего 2,04\%. Поэтому мы выбираем модель по \mf{} и дополнительно приводим \wf{} для сравнения со статьями.
 
+\newpage
+\subsection{Как модели учитывают контекст диалога}
+\textbf{Внимание без графа.} В DialogXL~\cite[табл.~3]{dialogxl} одни головы внимания работают с репликами текущего говорящего, другие --- с ответами собеседников. Ещё две группы охватывают локальный и глобальный контекст. После отключения обеих групп, различающих участников, \wf{} на MELD снизилась с 62,41\% до 61,70\%. Значит, учитывать автора реплики можно уже в неграфовой модели. В нашей модели с Transformer Encoder номер участника входит в представление каждой реплики наравне с позицией.
 
-\section{Related Work}
-\label{sec:related}
-In this section, you will describe in details the existing approaches to the problem you work on. For each approach, you need to provide a reference. 
+\textbf{Граф диалога.} В DialogueGCN~\cite[табл.~4]{gcn} вершины соответствуют репликам. Тип связи зависит от пары говорящих и порядка их высказываний. Авторы использовали до десяти предыдущих и десяти следующих реплик. В DAG-ERC~\cite{dag} информация идёт только из прошлого. Предыдущие высказывания того же говорящего задают границу истории, а промежуточные реплики собеседников тоже передают контекст.
 
-\cite{levenshtein1966binary} is a sample reference to the previous art. \cite{levenshtein1966dvoichnie} is a sample reference in Russian.
+В эксперименте Shen и соавторов~\cite[табл.~2]{dag} с признаками RoBERTa взвешенная F1 составила 63,61\% у DialogueRNN и 63,65\% у DAG-ERC. Разрыв составил 0,04~\pp{} Для DialogueGCN авторы приводят 58,10\% с исходными признаками и 63,02\% с RoBERTa. Чтобы отделить выбор энкодера от способа передачи контекста, внутри каждой серии мы даём всем моделям одни и те же векторы.
 
-\section{Model Description}
-Here you need to write a detailed description of your approach. It is important to mention that this description should give more details than the descriptions from section \ref{sec:related}\footnote{This is an example of internal references and footnotes at the same time.}. 
+\subsection{Когда разные метки означают смену эмоции}
+Если один участник радуется, а второй удивляется, их метки различаются. О смене состояния первого участника можно судить, когда он заговорит снова. Именно это различие мы проверяем в двух вариантах графа.
 
-You will likely be providing a figure to better present your approach. A sample circle is presented on Fig.~\ref{fig:circle}.
+В \textbf{GAT-CRESA}~\cite{cresa} отдельные модули оценивают различие эмоций с учётом говорящих и общего контекста. В двух направленных графах признак смены эмоции входит в тип связи и влияет на внимание. В эксперименте с текстом и аудио авторы исключили этот признак, и \wf{} снизилась с 65,04\% до 64,73\%~\cite[табл.~8]{cresa}. При использовании только текста авторы получили 64,21\%~\cite[табл.~4]{cresa}. В нашем варианте один граф с фиксированными рёбрами. Вероятность различия эмоций меняет вес связи при расчёте внимания.
 
-The other possible contents of this section are formulae. They could be on a new line:
-$$S=\pi r^2,$$
-or they could be inline, e.g. if you want to describe the used variables, like $S$ is an area of a circle, while $r$ is its radius. 
+В \textbf{SCoPE}~\cite[табл.~6]{scope} смену определяют по двум последовательным репликам одного человека. Рекуррентная сеть GRU учитывает историю диалога и вектор говорящего. Её прогноз объединяют с оценками текущей реплики. При добавлении SCoPE к SPCL средняя \wf{} по четырём парам запусков выросла с 65,23\% до 65,90\%. В варианте GraphLayer для одного говорящего тот же принцип определяет, на каких рёбрах работает предиктор.
 
-\begin{figure}[!tbh]
-    \centering
-    \includegraphics[width=0.3\linewidth]{circle.png}
-    \caption{A sample circle.}
-    \label{fig:circle}
-\end{figure}
+\subsection{Обучение текстового энкодера}
+ModernBERT~\cite{modern} сочетает локальное и глобальное двунаправленное внимание. В задаче распознавания эмоций важно, какую часть диалога энкодер видит при обучении. Mackey и соавторы~\cite[табл.~2]{ecl} подают в него несколько последних реплик вместе с именами говорящих и определяют эмоцию текущей реплики по вектору токена \texttt{[MASK]}. В варианте ECL контрастивное обучение сближает представления реплик и описаний соответствующих эмоций, подготовленных с помощью GPT-4o. Средняя \wf{} за пять запусков выросла с 61,80\% до 65,67\%.
 
-\section{Dataset}
-In this section, you need to describe the dataset(s) you are working with. 
-An example dataset we will use is WikiText-2. Please mention a paper where it was presented, e.g. WikiText-2 was presented in~\cite{merity2017pointer}. Please provide guidance on how to obtain the dataset\footnote{The one way to do it is to include a link to the website, where it could be downloaded from. Like~\href{https://blog.einstein.ai/the-wikitext-long-term-dependency-language-modeling-dataset/}{this}.}. It is important to mention that the dataset you use must be available for the research purposes. So please make sure about that.
+В DAG-ERC~\cite[разд.~3.3.1]{dag} авторы сначала дообучают RoBERTa на целевом корпусе и затем замораживают её веса. Мы проверяем этот приём с ModernBERT-base. Энкодер видит одну реплику, а контекст обрабатывает отдельный слой. Это позволяет заменить способ учёта контекста, сохранив представления реплик.
 
-Your description will likely be including a table. On the Tab.~\ref{tab:statistics} you can see the statistics for the mentioned dataset. It is important to notice that there is a split of the dataset and this split is covered by the description.
+\newpage
+\subsection{Результаты на MELD и границы сравнения}
+В CoE~\cite{coe} авторы вручную описали шесть главных персонажей и добавили сведения о сцене. Модель обучали также определять говорящего и обосновывать эмоцию. В нашем случае номер участника действует только внутри фрагмента. Модель может узнать, что две фразы сказал один человек, но не получает описание его характера.
 
-\begin{table}[tbh!]
+В GATOC-ERC~\cite[табл.~3, 5]{gatoc} сеть GraphSAGE обрабатывает граф, а GPT-4o помогает описать контекст и сопоставить объяснения для разных эмоций. На стандартном тесте из 2\,610 реплик авторы сообщают 48,4\% по \mf{} при радиусе окна четыре и 48,6\% при радиусе два. В таблице ниже приведена основная конфигурация с радиусом четыре.
+
 \begin{center}
-\begin{tabular}[t]{|l|ccc|}
-\hline
-%\cline{2-4}
- & Train & Valid & Test \\
-\hline
-Articles & 600 & 60 & 60  \\
-Tokens& 2,088,628 & 217,646 & 245,569 \\
-Vocabulary size & \multicolumn{3}{c|}{33,278} \\
-Out of Vocab rate &  \multicolumn{3}{c|}{2.6\%}  \\
-\hline
-\end{tabular}
-\caption{Statistics of the WikiText-2. The out of vocabulary (OoV) rate notes what percentage of tokens have been replaced by an $\langle unk \rangle$ token. The token count includes newlines which add to the structure of the dataset.}
-\label{tab:statistics}
+\small
+\captionof{table}{Результаты на тесте MELD (в \%) по убыванию \wf{}. Названия наших моделей выделены полужирным. Для них приведены средние значения по пяти сидам.}\label{tab:prior}
+\medskip
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Модель & Вход или особенность & \mf{} & \wf{}\\
+\midrule
+CoE~\cite{coe} & Персонажи и сцена & --- & 70,11\\
+GATOC-ERC~\cite{gatoc} & GraphSAGE и GPT-4o & 48,40 & 67,10$^{\dagger}$\\
+SPCL + SCoPE~\cite{scope} & История состояний говорящего & --- & 65,90\\
+ModernBERT + ECL~\cite{ecl} & Описания эмоций от GPT-4o & --- & 65,67\\
+GAT-CRESA~\cite{cresa} & Текст и аудио & --- & 65,04\\
+GAT-CRESA~\cite{cresa} & Только текст & --- & 64,21\\
+DAG-ERC~\cite{dag} & RoBERTa, граф прошлых реплик & --- & 63,65\\
+DialogXL~\cite{dialogxl} & Внимание с учётом автора & --- & 62,41\\
+ModernBERT~\cite{ecl} & Базовый вариант авторов & --- & 61,80\\
+\textbf{\trenc{}} & Дообученный ModernBERT-base & 44,95 & 61,71\\
+\textbf{\gss{}} & Дообученный ModernBERT-base & 45,01 & 61,51\\
+\textbf{\gplain{}} & Дообученный ModernBERT-base & 44,62 & 61,37\\
+\textbf{\gall{}} & Дообученный ModernBERT-base & 44,29 & 61,11\\
+DialogueGCN~\cite{gcn} & Двустороннее окно & --- & 58,10\\
+DialogueRNN~\cite{meld} & Состояния говорящих & 35,88$^{*}$ & 57,03\\
+bcLSTM~\cite{meld} & Текст диалога & 38,93$^{*}$ & 56,44\\
+text-CNN~\cite{meld} & Текст одной реплики & 33,89$^{*}$ & 55,02\\
+\bottomrule
+\end{tabular*}
 \end{center}
-\end{table}
+{\small\noindent $^{*}$ Среднее семи опубликованных значений F1, рассчитанное по табл.~11 работы~\cite{meld}. Прочерк означает, что в соответствующей таблице статьи авторы не приводят \mf{}.\par
+\noindent $^{\dagger}$ В табл.~3 работы~\cite{gatoc} указано 67,1\%. По F1 отдельных классов из табл.~2 и частотам нашего теста получается 67,57\%. В таблице оставили авторское значение.\par}
 
-If you were collecting the dataset on your own please describe the collection procedure, like criteria were used to filter the documents, the pre-processing steps, etc. It is preferable that you release your dataset for the public, but you are not obliged to do this. Please make sure that you have legal rights to collect and distribute the data you were working with. We recommend you to look at C4Corpus and how it is licensed to make your corpora. C4Corpus is described in~\cite{habernal2016c4corpus}.
+\paragraph{Место нашего подхода.}
+По \wf{} наша модель \gss{} уступает текстовой GAT-CRESA на 2,70~\pp{}, а по \mf{} отстаёт от основной версии GATOC-ERC на 3,39~\pp{} В GATOC-ERC на каждую реплику приходится три обращения к GPT-4o~\cite[разд.~4.4]{gatoc}. Нашим моделям достаточно текста, порядка реплик и локальных номеров говорящих. Разница между работами зависит и от данных, и от обучения.
 
-\section{Experiments}
-This section should include several subsections.
-\subsection{Metrics}
-First of all, you should describe the metric(s) you were using to evaluate your approach. Most likely a metric description will include a formula.
+Сначала заменяем Transformer Encoder слоем GraphLayer без предиктора. Затем добавляем в GraphLayer предиктор смены эмоций на всех рёбрах. Наконец, оставляем предиктор только для последовательных реплик одного говорящего, сохраняя рёбра и число параметров. Парные разности приведены в табл.~\ref{tab:paired}.
 
-\subsection{Experiment Setup}
-Secondly, you need to describe the design of your experiment, e.g. how many runs there were, how the data split was done. The important details of your model, like hyper-parameters used in the experiments, and so on.
+\newpage
+\section{Описание подхода}
+\subsection{Независимое кодирование реплик}
+Используем \href{https://huggingface.co/answerdotai/ModernBERT-base}{\texttt{answerdotai/ModernBERT-base}}. Каждую реплику кодируем отдельно, оставляя до 128 токенов. Усредняем выходные векторы, исключая специальные токены и заполнители. Получаем $x_i\in\mathbb{R}^{768}$. Внутри серии все модели используют одни и те же векторы из оперативной памяти.
 
-\subsection{Baselines}
-Another important feature is that you could provide here the description of some simple approaches for your problem, like logistic regression over TF-IDF embedding for text classification. The baselines are needed is there is no previous art on the problem you are presenting.
+Делим диалоги на непересекающиеся фрагменты до 32 реплик. Вход контекстного слоя задаём как
+\[
+ h_i = \operatorname{GELU}\bigl(W\operatorname{LN}(x_i)+b\bigr) + e_{s_i} + p_i .
+\]
+В классе \texttt{ContextERC} слагаемое $e_{s_i}$ обозначает обучаемый вектор говорящего, а $p_i$ кодирует позицию реплики в разговоре синусами и косинусами. Говорящих нумеруем в порядке первого появления внутри фрагмента. Один и тот же номер в разных разговорах может относиться к разным людям.
 
-\section{Results}
-In this section, you need to list and describe the achieved results. It is crucial to have the results of the experiments for the other approaches. This is needed to be able to compare your results with some competitors. Most preferably, you should provide some references with results on the same problem.
+\subsection{ModernBERT-base + Transformer Encoder}
+Для базовой модели берём один слой \texttt{torch.nn.TransformerEncoderLayer}. В этом варианте (\texttt{transformer}) каждая реплика учитывает весь фрагмент, включая последующие фразы. После нормализации линейный классификатор выдаёт семь оценок. Выбираем класс с максимальной оценкой.
 
-Almost inevitably the results are presented as a table, but it is also possible to have a graph, i.e. a figure.
+\subsection{Связи между репликами}
+Вершина графа соответствует одной реплике. Соединяем её с соседями в окне $\pm 2$ и с предыдущим высказыванием того же участника. Создаём связи в обоих направлениях, удаляем повторы. Каждая вершина также учитывает себя.
 
-You need also to provide an interpretation of the presented results, to describe some features. E.g. your approach shows higher results on the short texts or by one metric instead of another.
+\meldfigure[0.96]{dialogue_graph}{Диалог 16 из обучающей выборки. Числа обозначают позиции реплик, каждая линия представляет два встречных ребра.}
 
-Also in this section, you could provide some results for your model inference. The samples could be found in Tab.~\ref{tab:output}.
+Оранжевая дуга на рис.~\ref{fig:dialogue_graph} соединяет реплики Росса 0 и 5. Между ними успевают прозвучать четыре другие реплики. Реплики Фиби под номерами 2 и 4 уже попадают в одно окно, поэтому связь между ними не дублируем.
 
-\begin{table}[!tbh]
-    \centering
-    \begin{tabular}{|c|}
-\hline
-Это пример вывода вашей модели на русском.\\
-This is a sample output of your model in English.
-\\
-\hline
-    \end{tabular}
-    \caption{Output samples.}
-    \label{tab:output}
-\end{table}
+\newpage
+\subsection{ModernBERT-base + GraphLayer}
+Для трёх графовых вариантов мы реализовали слой внимания \texttt{GraphLayer}. Он вычисляет скалярные произведения запросов и ключей и ограничивает внимание соседями по графу. В двух вариантах вес связи зависит и от прогноза смены эмоций. Эту идею взяли из \mbox{GAT-CRESA}~\cite{cresa}.
 
-\section{Conclusion}
-In this section, you need to describe all the work in short: what you have done and what has been achieved. E.g. you have collected a dataset, made a markup for it and developed a model showing the best results compared to other models. 
+Для ребра $j\to i$ различаем четыре типа по направлению и совпадению говорящих. Расстояние $j-i$ ограничиваем диапазоном $[-16,16]$. Пусть $z_i$ обозначает нормированный вектор реплики. Сеть с одним скрытым слоем из 16 нейронов оценивает вероятность разных эмоций на концах ребра
+\[
+ p_{ji}=\sigma\bigl(f([z_j,\,z_i,\,|z_j-z_i|])\bigr).
+\]
+Оценка связи между разными репликами в каждой голове внимания равна
+\[
+ a_{ij}=\frac{q_i^\top k_j}{\sqrt{d}}+
+ b_{\mathrm{type}(j,i)}+b_{\mathrm{dist}(j,i)}+
+ \mathbf{1}[(j,i)\in S]\,\gamma p_{ji}.
+\]
+Здесь $q_i$ и $k_j$ обозначают запрос и ключ, $d=32$ задаёт размерность головы. Поправки $b$ и множитель $\gamma$ обучаются. Множество $S$ определяет, на каких рёбрах действует предиктор. Функция softmax даёт веса, с которыми модель суммирует векторы соседей.
 
-\bibliographystyle{apalike}
-\bibliography{lit}
+\textbf{\gall{}} в блокноте обозначен как \texttt{graph}. Предиктор оценивает все направленные рёбра между разными репликами, включая пары разных участников.
+
+\textbf{\gplain{}} соответствует \texttt{graph\_no\_shift}. Сохраняем те же связи, типы и расстояния. Убираем предиктор, его поправку к вниманию и вспомогательную потерю.
+
+\textbf{\gss{}} соответствует \texttt{graph\_speaker\_shift}. В $S$ входят только переходы от предыдущей реплики говорящего к его текущей реплике. Остальные связи участвуют во внимании. На обучающей выборке предиктор обрабатывает 7\,174 пары из 36\,264 направленных рёбер.
+
+\subsection{Функция потерь}
+К взвешенной перекрёстной энтропии для семи классов добавляем бинарную потерю на парах из $S$, если модель использует предиктор. Получаем
+\[
+ \mathcal L=\mathcal L_{\mathrm{emotion}}+
+ \frac{\lambda}{|S|}\sum_{(j,i)\in S}
+ \operatorname{BCE}\bigl(p_{ji},\mathbf{1}[y_j\ne y_i]\bigr).
+\]
+Если в пакете нет подходящих пар, второе слагаемое равно нулю. При $\lambda=0$ предиктор сохраняется и может обучаться через основную задачу. В варианте \texttt{graph\_no\_shift} предиктора нет. Истинные метки не входят в признаки и не определяют рёбра.
+
+\textbf{Пример.} На рис.~\ref{fig:dialogue_graph} у последней реплики Росса три соседа. В варианте \texttt{graph} предиктор сравнивает пары $0\to5$, $3\to5$ и $4\to5$. В \texttt{graph\_speaker\_shift} он сравнивает только реплики Росса $0\to5$. Во всех трёх вариантах GraphLayer внимание учитывает всех соседей.
+
+\newpage
+\section{Датасет MELD}
+\subsection{Состав данных и эмоциональные классы}
+MELD~\cite{meld} содержит англоязычные диалоги из сериала «Друзья». Мы использовали готовую разметку и текстовые расшифровки без аудио и видео. В тесте 48,12\% реплик нейтральны, а страх встречается всего 50 раз (рис.~\ref{fig:emotion_distribution}).
+
+\begin{center}
+\small
+\begin{tabular*}{0.96\linewidth}{@{}l@{\extracolsep{\fill}}rrr@{}}
+\toprule
+Показатель & Обучение & Валидация & Тест \\
+\midrule
+Диалоги & 1\,038 & 114 & 280\\
+Реплики & 9\,989 & 1\,109 & 2\,610\\
+\midrule
+Нейтральное состояние & 4\,710 & 470 & 1\,256\\
+Радость & 1\,743 & 163 & 402\\
+Удивление & 1\,205 & 150 & 281\\
+Злость & 1\,109 & 153 & 345\\
+Грусть & 683 & 111 & 208\\
+Отвращение & 271 & 22 & 68\\
+Страх & 268 & 40 & 50\\
+\bottomrule
+\end{tabular*}
+\end{center}
+
+\meldfigure[0.73]{emotion_distribution}{Распределение эмоций в MELD. Доли рассчитаны внутри каждой выборки.}
+
+\subsection{Предобработка и разбиение на выборки}
+Загрузили три CSV-файла из \href{https://github.com/declare-lab/MELD/tree/master/data/MELD}{официального репозитория MELD} и сохранили исходное разбиение. В блокноте валидационную выборку называем \texttt{val}. Восстановили порядок реплик, нормализовали пробелы, проверили пропуски и уникальность идентификаторов. Точных совпадений целых диалогов по тексту и говорящим между выборками не обнаружили.
+
+\newpage
+\section{Эксперименты}
+\subsection{Метрики качества}
+Для класса $c$ обозначим точность через $P_c$, полноту через $R_c$, число реплик через $n_c$. При $N=\sum_c n_c$ получаем
+\[
+ F_{1,c}=\frac{2P_cR_c}{P_c+R_c},\qquad
+ \mathrm{macro\text{-}F1}=\frac{1}{7}\sum_c F_{1,c},\qquad
+ \mathrm{weighted\text{-}F1}=\sum_c\frac{n_c}{N}F_{1,c}.
+\]
+При нулевом знаменателе F1 класса равна нулю. В \mf{} у всех классов равный вес. Также считаем долю верных ответов (accuracy).
+
+\subsection{Обучение моделей контекста}
+У всех моделей один контекстный слой размерности 128, четыре головы внимания и промежуточный слой размерности 256. В модели с Transformer Encoder 237\,703 обучаемых параметра, в модели с GraphLayer без предиктора 237\,851, в каждой модели с предиктором 244\,032. Веса замороженного энкодера в эти числа не входят. Линейный классификатор переводит 128 признаков в семь оценок эмоций.
+
+Мы использовали AdamW с коэффициентом регуляризации 0,01 и пакетами по 16 фрагментов. Вес класса равен $\sqrt{N/(7n_c)}$ по обучающей выборке. Обучение длилось не более 25 эпох и завершалось после пяти эпох без роста \mf{} на валидации. Для каждого запуска сохраняли веса лучшей эпохи.
+
+На графиках из блокнота подпись Transformer означает Transformer Encoder, а Graph --- GraphLayer с предиктором на всех рёбрах. Подпись «без shift» обозначает вариант без предиктора, «shift по говорящему» --- вариант для одного говорящего.
+
+\meldfigure{learning_curves}{Обучение трёх моделей с исходным ModernBERT-base при сиде 42. На правом графике отмечены лучшие эпохи по \mf{} на валидации.}
+
+У Transformer Encoder ошибка на обучающей выборке продолжала снижаться и после 19-й эпохи, когда \mf{} на валидации достиг максимума (рис.~\ref{fig:learning_curves}). В варианте GraphLayer со всеми рёбрами функция потерь включает и ошибку предсказания смены эмоций. Поэтому значения потерь напрямую не сравниваем.
+
+\newpage
+\subsection{Подбор параметров на валидации}
+Для Transformer Encoder и GraphLayer с предиктором на всех рёбрах проверили по четыре сочетания параметров на исходных векторах. У GraphLayer зафиксировали $\lambda=0{,}2$. По среднему \mf{} на валидации для сидов 42--46 обеим моделям выбрали скорость обучения 0,001 и dropout 0,3.
+
+\begin{center}
+\small
+\begin{tabular*}{\linewidth}{@{}rr@{\extracolsep{\fill}}rr@{}}
+\toprule
+Скорость & Dropout & \trenc{}, \% & \gall{}, \%\\
+\midrule
+0,0003 & 0,1 & 40,151 $\pm$ 0,804 & 40,254 $\pm$ 0,969\\
+0,0003 & 0,3 & 40,540 $\pm$ 0,568 & 39,866 $\pm$ 1,236\\
+0,0010 & 0,1 & 40,516 $\pm$ 0,597 & 40,511 $\pm$ 0,767\\
+0,0010 & 0,3 & \textbf{41,038 $\pm$ 1,863} & \textbf{41,326 $\pm$ 1,059}\\
+\bottomrule
+\end{tabular*}
+\end{center}
+\subsection{Вес вспомогательной потери}
+На тех же пяти сидах сравнили четыре веса для \texttt{graph}. При $\lambda=0{,}1$ средний \mf{} на валидации выше, чем при $\lambda=0{,}2$, на 0,016~\pp{} Для обоих вариантов GraphLayer с предиктором выбрали $\lambda=0{,}1$.
+\begin{center}
+\small
+\begin{tabular*}{0.94\linewidth}{@{}l@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+Вес $\lambda$ & 0 & 0,05 & 0,1 & 0,2 \\
+\midrule
+Macro-F1, \% & 40,959 $\pm$ 0,841 & 40,975 $\pm$ 0,898 & \textbf{41,342 $\pm$ 1,205} & 41,326 $\pm$ 1,059\\
+\bottomrule
+\end{tabular*}
+\end{center}
+На тесте с исходным энкодером вариант \texttt{graph} дал 40,77\% при $\lambda=0{,}1$ и 40,59\% при $\lambda=0{,}2$. Контрольное сравнение на тесте не влияло на выбор веса.
+
+\subsection{Дообучение ModernBERT-base}
+В первой серии заморозили исходный ModernBERT-base. Во второй дообучили все слои с временным классификатором на 9\,989 репликах из \texttt{train} за три эпохи с сидом 42. Использовали AdamW, пакет из 16 реплик, dropout 0,1 и те же веса классов. Скорость обучения энкодера и классификатора за первые 10\% шагов линейно увеличили до $10^{-5}$ и $2\cdot10^{-4}$ соответственно, затем снизили до нуля.
+
+Убрали классификатор, заморозили энкодер и пересчитали векторы. Четыре модели контекста обучили с прежними настройками на сидах 42--46. Обе серии выполнили на Tesla T4 в Colab с PyTorch 2.14.1 и Transformers 5.18.0.
+
+\meldfigure{finetuning_val}{Изменение \mf{} на валидации. Слева показаны среднее и стандартное отклонение по пяти сидам, справа --- разности в процентных пунктах.}
+
+Прирост среднего \mf{} на валидации составил от 6,35 до 6,77~\pp{} (рис.~\ref{fig:finetuning_val}).
+
+\newpage
+\section{Результаты и обсуждение}
+\subsection{Эффект дообучения энкодера}
+После дообучения на валидации лидировал GraphLayer с предиктором на всех рёбрах (47,79\%), на тесте --- вариант для одного говорящего (45,01\%). Сопоставили запуски с одинаковым сидом. Приводим среднее и выборочное стандартное отклонение \mf{} в процентах. Прирост рассчитан до округления.
+
+\begin{center}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+& \multicolumn{1}{c}{Валидация} & \multicolumn{3}{c}{Тест}\\
+\cmidrule(lr){2-2}\cmidrule(l){3-5}
+Слой контекста & После & До & После & Прирост, \pp{}\\
+\midrule
+\trenc{} & 47,51 $\pm$ 1,20 & 41,33 $\pm$ 0,91 & 44,95 $\pm$ 1,19 & $+3{,}62$\\
+\gall{} & \textbf{47,79 $\pm$ 0,65} & 40,77 $\pm$ 1,11 & 44,29 $\pm$ 0,65 & $+3{,}52$\\
+\gplain{} & 47,70 $\pm$ 0,73 & 40,46 $\pm$ 0,84 & 44,62 $\pm$ 1,12 & $+4{,}15$\\
+\gss{} & 47,70 $\pm$ 0,72 & 40,55 $\pm$ 1,20 & \textbf{45,01 $\pm$ 0,95} & $+4{,}46$\\
+\bottomrule
+\end{tabular*}
+\end{center}
+Во всех 20 парах тестовый \mf{} вырос. Самый большой прирост у \gss{}. С исходным энкодером этот вариант уступал Transformer Encoder 0,78~\pp{}, а после дообучения опередил его на 0,06~\pp{}
+
+\meldfigure{finetuning_test}{Изменение \mf{} на тестовой выборке MELD. Справа показан прирост по каждому сиду. Последняя строка соответствует \gss{}.}
+
+У \gss{} прирост от дообучения составил от 2,11~\pp{} на сиде 45 до 6,10~\pp{} на сиде 46 (рис.~\ref{fig:finetuning_test}).
+
+\subsection{Сравнение моделей на тестовой выборке}
+По \mf{} у \gss{} небольшое преимущество. По \wf{} и доле верных ответов лидирует Transformer Encoder с отрывом 0,19 и 0,32~\pp{} соответственно.
+
+\begin{center}
+\small
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}rrr@{}}
+\toprule
+Слой контекста & Macro-F1, \% & Weighted-F1, \% & Accuracy, \%\\
+\midrule
+\trenc{} & 44,948 $\pm$ 1,191 & \textbf{61,705 $\pm$ 1,065} & \textbf{61,119 $\pm$ 1,432}\\
+\gall{} & 44,287 $\pm$ 0,649 & 61,108 $\pm$ 0,892 & 60,490 $\pm$ 1,221\\
+\gplain{} & 44,615 $\pm$ 1,125 & 61,369 $\pm$ 1,103 & 60,843 $\pm$ 1,490\\
+\gss{} & \textbf{45,005 $\pm$ 0,946} & 61,511 $\pm$ 1,141 & 60,797 $\pm$ 1,463\\
+\bottomrule
+\end{tabular*}
+\end{center}
+
+\newpage
+\subsection{Различия между запусками}
+С исходным ModernBERT-base вариант \gss{} опередил Transformer Encoder только на сиде 45 (рис.~\ref{fig:test_by_seed}). После дообучения он выиграл на четырёх сидах из пяти.
+
+\meldfigure[0.87]{test_by_seed}{Тестовый \mf{} с исходным ModernBERT-base. Треугольники обозначают \gss{}, круги --- Transformer Encoder.}
+
+В таблице приведён \mf{} на тесте после дообучения, в процентах. В заголовках указаны варианты из кода. Последний столбец показывает разность между \texttt{graph\_speaker\_shift} и \texttt{transformer} по округлённым значениям.
+
+\begin{center}
+\small
+\begin{tabular*}{\linewidth}{@{}r@{\extracolsep{\fill}}rrrrr@{}}
+\toprule
+Сид & \variant{transformer} & \variant{graph} & \variant{graph\_no\_shift} & \variant{graph\_speaker\_shift} & $\Delta$, \pp{}\\
+\midrule
+42 & 42,874 & 44,323 & 44,307 & 44,238 & $+1{,}364$\\
+43 & 45,725 & 44,303 & 46,132 & 46,033 & $+0{,}308$\\
+44 & 45,024 & 45,314 & 45,379 & 45,286 & $+0{,}262$\\
+45 & 45,463 & 43,906 & 43,891 & 43,811 & $-1{,}652$\\
+46 & 45,655 & 43,590 & 43,368 & 45,659 & $+0{,}004$\\
+\bottomrule
+\end{tabular*}
+\end{center}
+На сиде 46 разница всего $+0{,}004$~\pp{}, а на сиде 45 граф уступил 1,65~\pp{} Средняя разность по пяти сидам составила $+0{,}06$~\pp{} при стандартном отклонении 1,09~\pp{}
+
+\subsection{Короткие и длинные реплики}
+Разделили реплики по числу слов после получения прогнозов. Приводим тестовый \mf{} в процентах для моделей с дообученным ModernBERT-base.
+
+\begin{center}
+\small
+\begin{tabular*}{0.96\linewidth}{@{}l@{\extracolsep{\fill}}rr@{}}
+\toprule
+Модель & До 5 слов включительно & Больше 5 слов\\
+& 1\,126 реплик & 1\,484 реплики\\
+\midrule
+\trenc{} & 48,76 $\pm$ 1,69 & \textbf{41,61 $\pm$ 1,20}\\
+\gall{} & 49,46 $\pm$ 0,52 & 40,26 $\pm$ 0,88\\
+\gplain{} & \textbf{49,73 $\pm$ 0,88} & 40,57 $\pm$ 1,38\\
+\gss{} & 49,55 $\pm$ 0,96 & 41,16 $\pm$ 1,31\\
+\bottomrule
+\end{tabular*}
+\end{center}
+На коротких репликах все варианты GraphLayer опередили Transformer Encoder. Лучший результат у GraphLayer без предиктора. Вариант для одного говорящего выиграл у Transformer Encoder 0,79~\pp{} на коротких репликах и уступил 0,45~\pp{} на длинных. Эти группы не позволяют выделить вклад связей говорящего.
+
+\newpage
+\subsection{Роль предиктора смены эмоций}
+После дообучения вариант GraphLayer для одного говорящего опередил вариант без предиктора на 0,39~\pp{} и вариант с предиктором на всех рёбрах на 0,72~\pp{} по среднему \mf{} на тесте. У двух вариантов с предиктором одинаковые рёбра и число параметров. Различается выбор пар.
+
+На тесте проверили 1\,863 пары последовательных реплик одного участника. В 1\,002 парах эмоция изменилась. Для бинарной классификации задали порог 0,5.
+
+\begin{center}
+\small
+\begin{tabular*}{0.96\linewidth}{@{}l@{\extracolsep{\fill}}rrr@{}}
+\toprule
+& \multicolumn{2}{c}{Бинарный macro-F1, \%} & Accuracy, \%\\
+\cmidrule(lr){2-3}\cmidrule(l){4-4}
+Модель & Исходный & Дообученный & Дообученный\\
+\midrule
+\gall{} & 65,54 $\pm$ 1,02 & 66,49 $\pm$ 0,74 & 66,58 $\pm$ 0,68\\
+\gss{} & 65,54 $\pm$ 0,88 & 66,77 $\pm$ 1,50 & 66,96 $\pm$ 1,39\\
+\bottomrule
+\end{tabular*}
+\end{center}
+В задаче смены эмоции вариант \texttt{graph\_speaker\_shift} опередил \texttt{graph} на 0,28~\pp{} по бинарному \mf{} после дообучения. С исходным энкодером средние совпали до сотых.
+
+\subsection{Качество по отдельным эмоциям}
+С исходным ModernBERT-base все модели лучше всего распознавали нейтральные реплики, а хуже всего --- страх и отвращение (рис.~\ref{fig:test_class_f1}).
+
+\meldfigure{test_class_f1}{F1 по семи эмоциям на тесте с исходным энкодером. В каждой ячейке приведены среднее и стандартное отклонение по пяти сидам, в процентах.}
+
+После дообучения у \gss{} выросла средняя F1 всех семи классов. Самый большой прирост у отвращения и страха. В таблице приведены среднее и стандартное отклонение разностей по пяти сидам.
+\begin{center}
+\small
+\begin{tabular*}{0.94\linewidth}{@{}l@{\extracolsep{\fill}}rr@{}}
+\toprule
+Эмоция & Реплик на тесте & Изменение F1 \gss{}, \pp{}\\
+\midrule
+Нейтральное состояние & 1\,256 & $+2{,}38 \pm 2{,}44$\\
+Радость & 402 & $+3{,}70 \pm 2{,}62$\\
+Грусть & 208 & $+5{,}46 \pm 1{,}69$\\
+Злость & 345 & $+3{,}94 \pm 3{,}04$\\
+Удивление & 281 & $+4{,}24 \pm 1{,}56$\\
+Страх & 50 & $+5{,}52 \pm 3{,}38$\\
+Отвращение & 68 & $+5{,}96 \pm 2{,}32$\\
+\bottomrule
+\end{tabular*}
+\end{center}
+
+\newpage
+\subsection{Анализ ошибок}
+\meldfigure[0.89]{confusion_seed42}{Ошибки на тесте с исходным энкодером при сиде 42. Строка соответствует истинной эмоции, столбец --- предсказанию. Сумма долей по строке равна единице.}
+
+На сиде 42 все четыре модели чаще принимали грусть, страх и отвращение за нейтральное состояние, чем верно распознавали эти эмоции (рис.~\ref{fig:confusion_seed42}).
+
+В первом диалоге Марк спрашивает о номерах на кружках. Рэйчел отвечает, что так Монике проще вести учёт. В MELD вопрос размечен как удивление, ответ --- как злость. Все четыре модели при сиде 42 сочли обе реплики нейтральными.
+
+\subsection{Как выбор пар влияет на результат}
+\begin{center}
+\small
+\captionof{table}{Разности тестового \mf{} в процентных пунктах. Указаны варианты из кода. Для каждой пары вычли результаты на одинаковых сидах и рассчитали среднее и выборочное стандартное отклонение по пяти разностям.}\label{tab:paired}
+\medskip
+\begin{tabular*}{0.99\linewidth}{@{}l@{\extracolsep{\fill}}rr@{}}
+\toprule
+Разность & До дообучения & После дообучения\\
+\midrule
+\variant{graph\_no\_shift} $-$ \variant{transformer} & $-0{,}86 \pm 1{,}17$ & $-0{,}33 \pm 1{,}54$\\
+\variant{graph} $-$ \variant{graph\_no\_shift} & $+0{,}31 \pm 1{,}24$ & $-0{,}33 \pm 0{,}85$\\
+\variant{graph\_speaker\_shift} $-$ \variant{graph} & $-0{,}22 \pm 0{,}49$ & $+0{,}72 \pm 1{,}09$\\
+\variant{graph\_speaker\_shift} $-$ \variant{transformer} & $-0{,}78 \pm 1{,}53$ & $+0{,}06 \pm 1{,}09$\\
+\bottomrule
+\end{tabular*}
+\end{center}
+GraphLayer без предиктора в среднем уступал Transformer Encoder в обеих сериях. Когда предиктор сравнивал только реплики одного говорящего, разность с вариантом для всех рёбер составила $-0{,}22$~\pp{} до дообучения и $+0{,}72$~\pp{} после него. В обоих случаях разброс больше средней разности.
+
+\newpage
+\subsection{Ограничения исследования}
+Мы использовали только текст завершённых разговоров. Модели видят последующие реплики и не слышат интонации. По сравнению с Transformer Encoder слой GraphLayer изменяет и круг доступных соседей, и способ учёта направления и расстояния. Мы не проверяли отдельно, как изменится результат, если убрать только связь с предыдущей репликой того же человека.
+
+Для подбора и оценки использовали сиды 42--46 на разных выборках. ModernBERT-base дообучили один раз с сидом 42. Разброс отражает обучение моделей контекста. PyTorch предупредил о возможных расхождениях при повторных вычислениях внимания на GPU.
+
+Мы добавили \gss{} и дообучение после просмотра предыдущих результатов на тесте. В итоговом запуске выбрали настройки по валидации. Статистическую значимость различий не проверяли.
+
+\section{Заключение}
+Дообучение ModernBERT-base повысило тестовый \mf{} во всех 20 парах запусков. Средний прирост составил от 3,52 до 4,46~\pp{} Самый большой прирост у \gss{}.
+
+После дообучения GraphLayer с предиктором для одного говорящего опередил Transformer Encoder по \mf{} на 0,06~\pp{} при стандартном отклонении парных разностей 1,09~\pp{} На коротких репликах лучше всего сработал GraphLayer без предиктора, на длинных --- Transformer Encoder. Чтобы проверить роль связей одного говорящего, стоит убрать только рёбра за пределами окна и повторить сравнение с разными сидами энкодера.
+
+\begin{thebibliography}{99}
+\small\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+\bibitem{meld} Poria S. et al. \href{https://aclanthology.org/P19-1050/}{MELD: A Multimodal Multi-Party Dataset for Emotion Recognition in Conversations}. ACL, 2019.
+\bibitem{rnn} Majumder N. et al. \href{https://arxiv.org/abs/1811.00405}{DialogueRNN: An Attentive RNN for Emotion Detection in Conversations}. AAAI, 2019.
+\bibitem{dialogxl} Shen W., Chen J., Quan X., Xie Z. \href{https://arxiv.org/abs/2012.08695}{DialogXL: All-in-One XLNet for Multi-Party Conversation Emotion Recognition}. AAAI, 2021.
+\bibitem{gcn} Ghosal D. et al. \href{https://aclanthology.org/D19-1015/}{DialogueGCN: A Graph Convolutional Neural Network for Emotion Recognition in Conversation}. EMNLP-IJCNLP, 2019.
+\bibitem{dag} Shen W., Wu S., Yang Y., Quan X. \href{https://aclanthology.org/2021.acl-long.123/}{Directed Acyclic Graph Network for Conversational Emotion Recognition}. ACL-IJCNLP, 2021.
+\bibitem{cresa} Yang J., Wei P., Du X., Shen J. \href{https://doi.org/10.1007/s40747-025-01903-y}{Graph attention based on contextual reasoning and emotion-shift awareness for emotion recognition in conversations}. Complex \& Intelligent Systems, 11, 287, 2025.
+\bibitem{scope} Kaplan B. C., Wermter S. \href{https://doi.org/10.1007/s12559-026-10685-5}{SCoPE: Shift-Aware Speaker-Conditioned Priors for Emotion Recognition in Conversations}. Cognitive Computation, 19, 3. Опубликовано онлайн 16.12.2026.
+\bibitem{ecl} Mackey A. L., Cuevas B. I., Gauch S. \href{https://doi.org/10.5220/0013720100004000}{Contrastive Learning for Conversational Emotion Recognition Using Knowledge Enhancement of Large Language Models}. KDIR, 2025.
+\bibitem{modern} Warner B. et al. \href{https://arxiv.org/abs/2412.13663}{Smarter, Better, Faster, Longer: A Modern Bidirectional Encoder for Fast, Memory Efficient, and Long Context Finetuning and Inference}. 2024.
+\bibitem{coe} Shen Z., Pang Y., Rao Y., Yu J. \href{https://aclanthology.org/2025.acl-long.1148/}{CoE: A Clue of Emotion Framework for Emotion Recognition in Conversations}. ACL, 2025.
+\bibitem{gatoc} Liu J. et al. \href{https://doi.org/10.3389/frai.2026.1926067}{Graph-to-text counterfactual verification for interpretable emotion recognition in conversation}. Frontiers in Artificial Intelligence, 9, 1926067, 2026.
+\end{thebibliography}
 \end{document}

@@ -44,3 +44,6 @@ results/
 *.egg-info/
 configs/generated/
 .ipynb_checkpoints/
+
+# macOS
+.DS_Store
